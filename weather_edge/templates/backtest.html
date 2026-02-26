@@ -1,0 +1,214 @@
+{% extends "base.html" %}
+{% block title %}Backtest — Weather Edge{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <div>
+    <h1 class="text-2xl font-bold text-white">Backtest</h1>
+    <p class="text-sm text-gray-500 mt-1">Evaluate forecast model accuracy over recent history</p>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <!-- Controls -->
+    <div class="glass rounded-xl p-6 space-y-4">
+      <div>
+        <label class="block text-sm font-medium text-gray-400 mb-1.5">City</label>
+        <select id="city" class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+          <option>Loading...</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-400 mb-1.5">Metric</label>
+        <select id="metric" class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+          <option value="high_temp">High Temperature</option>
+          <option value="low_temp">Low Temperature</option>
+          <option value="precip_amount">Precipitation</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-400 mb-1.5">Days of History</label>
+        <input type="number" id="days" value="90" min="7" max="365"
+          class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white mono focus:ring-2 focus:ring-blue-500">
+      </div>
+      <button id="backtest-btn" onclick="runBacktest()"
+        class="w-full bg-blue-600 hover:bg-blue-500 disabled:bg-gray-700 disabled:text-gray-500 text-white font-medium py-2.5 rounded-lg transition">
+        Run Backtest
+      </button>
+    </div>
+
+    <!-- Results -->
+    <div class="lg:col-span-2 space-y-5">
+      <div id="backtest-placeholder" class="glass rounded-xl p-12 text-center">
+        <div class="text-gray-600 text-lg">Select a city and metric to run backtest</div>
+        <div class="text-gray-700 text-sm mt-2">Requires fetched historical + forecast data to compare</div>
+      </div>
+
+      <div id="backtest-results" class="hidden space-y-5">
+        <!-- Chart -->
+        <div class="glass rounded-xl p-5">
+          <h3 class="text-sm font-medium text-gray-400 mb-3">Model Accuracy Comparison</h3>
+          <canvas id="chart-backtest" height="280"></canvas>
+        </div>
+
+        <!-- Table -->
+        <div class="glass rounded-xl overflow-hidden">
+          <div class="px-5 py-3 border-b border-gray-800">
+            <h3 class="text-sm font-medium text-gray-400">Detailed Results</h3>
+          </div>
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="text-left text-xs text-gray-500 uppercase tracking-wider border-b border-gray-800">
+                <th class="px-5 py-2">Source</th>
+                <th class="px-5 py-2 text-right">RMSE</th>
+                <th class="px-5 py-2 text-right">MAE</th>
+                <th class="px-5 py-2 text-right">Mean Bias</th>
+                <th class="px-5 py-2 text-right">Samples</th>
+              </tr>
+            </thead>
+            <tbody id="backtest-table" class="divide-y divide-gray-800/50"></tbody>
+          </table>
+        </div>
+
+        <!-- Explanation -->
+        <div class="glass rounded-xl p-5 text-sm text-gray-500 space-y-2">
+          <div><strong class="text-gray-400">RMSE</strong> (Root Mean Square Error) — lower is better. Penalizes large errors.</div>
+          <div><strong class="text-gray-400">MAE</strong> (Mean Absolute Error) — lower is better. Average error magnitude.</div>
+          <div><strong class="text-gray-400">Bias</strong> — positive = model forecasts too high, negative = too low. Used for calibration.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let backtestChart = null;
+
+async function loadCities() {
+  const select = document.getElementById('city');
+  try {
+    const cities = await apiFetch('/api/cities');
+    select.textContent = '';
+    cities.forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c.name;
+      opt.textContent = c.name;
+      select.appendChild(opt);
+    });
+  } catch (e) { /* keep default */ }
+}
+
+async function runBacktest() {
+  const btn = document.getElementById('backtest-btn');
+  btn.disabled = true;
+  btn.textContent = 'Running...';
+
+  const city = document.getElementById('city').value;
+  const metric = document.getElementById('metric').value;
+  const days = document.getElementById('days').value;
+
+  try {
+    const data = await apiFetch(`/api/backtest?city=${encodeURIComponent(city)}&metric=${metric}&days=${days}`);
+
+    document.getElementById('backtest-placeholder').classList.add('hidden');
+    document.getElementById('backtest-results').classList.remove('hidden');
+
+    if (!data.results.length) {
+      const container = document.getElementById('backtest-results');
+      container.textContent = '';
+      const msg = document.createElement('div');
+      msg.className = 'glass rounded-xl p-12 text-center text-gray-500';
+      msg.textContent = data.message || 'No backtest data available. Fetch data first, then run backtest.';
+      container.appendChild(msg);
+      btn.disabled = false;
+      btn.textContent = 'Run Backtest';
+      return;
+    }
+
+    // Table
+    const tbody = document.getElementById('backtest-table');
+    tbody.textContent = '';
+    data.results.forEach(r => {
+      const tr = document.createElement('tr');
+      tr.className = 'hover:bg-gray-800/30';
+      const biasColor = Math.abs(r.mean_bias) < 1.5 ? 'text-green-400' : Math.abs(r.mean_bias) < 3 ? 'text-yellow-400' : 'text-red-400';
+      const cells = [
+        { text: r.source, cls: 'text-white font-medium' },
+        { text: r.rmse.toFixed(2), cls: 'text-right mono' },
+        { text: r.mae.toFixed(2), cls: 'text-right mono' },
+        { text: (r.mean_bias >= 0 ? '+' : '') + r.mean_bias.toFixed(2), cls: `text-right mono ${biasColor}` },
+        { text: String(r.n_samples), cls: 'text-right mono text-gray-500' },
+      ];
+      cells.forEach(c => {
+        const td = document.createElement('td');
+        td.className = 'px-5 py-2.5 ' + c.cls;
+        td.textContent = c.text;
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+
+    // Chart — grouped bar (RMSE, MAE, |Bias|)
+    const labels = data.results.map(r => r.source);
+    const colorList = [CHART_COLORS.blue, CHART_COLORS.green, CHART_COLORS.yellow, CHART_COLORS.red, CHART_COLORS.purple];
+
+    if (backtestChart) backtestChart.destroy();
+    backtestChart = new Chart(document.getElementById('chart-backtest'), {
+      type: 'bar',
+      data: {
+        labels: labels,
+        datasets: [
+          {
+            label: 'RMSE',
+            data: data.results.map(r => r.rmse),
+            backgroundColor: 'rgba(59,130,246,0.7)',
+            borderRadius: 3,
+          },
+          {
+            label: 'MAE',
+            data: data.results.map(r => r.mae),
+            backgroundColor: 'rgba(34,197,94,0.7)',
+            borderRadius: 3,
+          },
+          {
+            label: '|Bias|',
+            data: data.results.map(r => Math.abs(r.mean_bias)),
+            backgroundColor: 'rgba(234,179,8,0.7)',
+            borderRadius: 3,
+          },
+        ]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          legend: { labels: { usePointStyle: true, pointStyle: 'circle' } },
+        },
+        scales: {
+          x: { grid: { display: false } },
+          y: {
+            beginAtZero: true,
+            title: { display: true, text: metric === 'precip_amount' ? 'Error (inches)' : 'Error (°F)' },
+          },
+        }
+      },
+    });
+
+  } catch (e) {
+    const container = document.getElementById('backtest-results');
+    document.getElementById('backtest-placeholder').classList.add('hidden');
+    container.classList.remove('hidden');
+    container.textContent = '';
+    const msg = document.createElement('div');
+    msg.className = 'glass rounded-xl p-8 text-center text-red-400';
+    msg.textContent = 'Error: ' + e.message;
+    container.appendChild(msg);
+  }
+
+  btn.disabled = false;
+  btn.textContent = 'Run Backtest';
+}
+
+loadCities();
+</script>
+{% endblock %}

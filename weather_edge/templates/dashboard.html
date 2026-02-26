@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — Weather Edge{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-white">Dashboard</h1>
+      <p class="text-sm text-gray-500 mt-1">Recent analyses and trading opportunities</p>
+    </div>
+    <a href="/analyze" class="bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium px-4 py-2 rounded-lg transition">
+      + New Analysis
+    </a>
+  </div>
+
+  <!-- Stats row -->
+  <div id="stats" class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+    <div class="glass rounded-xl p-4">
+      <div class="text-xs text-gray-500 uppercase tracking-wider">Total Analyses</div>
+      <div id="stat-total" class="text-2xl font-bold text-white mt-1 mono">—</div>
+    </div>
+    <div class="glass rounded-xl p-4">
+      <div class="text-xs text-gray-500 uppercase tracking-wider">Opportunities</div>
+      <div id="stat-opps" class="text-2xl font-bold text-green-400 mt-1 mono">—</div>
+    </div>
+    <div class="glass rounded-xl p-4">
+      <div class="text-xs text-gray-500 uppercase tracking-wider">Best Edge</div>
+      <div id="stat-best-edge" class="text-2xl font-bold text-yellow-400 mt-1 mono">—</div>
+    </div>
+    <div class="glass rounded-xl p-4">
+      <div class="text-xs text-gray-500 uppercase tracking-wider">Total Kelly Exposure</div>
+      <div id="stat-kelly" class="text-2xl font-bold text-blue-400 mt-1 mono">—</div>
+    </div>
+  </div>
+
+  <!-- Opportunity table -->
+  <div class="glass rounded-xl overflow-hidden">
+    <div class="px-5 py-4 border-b border-gray-800">
+      <h2 class="font-semibold text-white">Recent Analyses</h2>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-left text-xs text-gray-500 uppercase tracking-wider border-b border-gray-800">
+            <th class="px-5 py-3">Date</th>
+            <th class="px-5 py-3">City</th>
+            <th class="px-5 py-3">Question</th>
+            <th class="px-5 py-3 text-right">Model P</th>
+            <th class="px-5 py-3 text-right">Market</th>
+            <th class="px-5 py-3 text-right">Edge</th>
+            <th class="px-5 py-3 text-right">Kelly Bet</th>
+            <th class="px-5 py-3 text-right">EV</th>
+          </tr>
+        </thead>
+        <tbody id="report-body" class="divide-y divide-gray-800/50">
+          <tr><td colspan="8" class="px-5 py-12 text-center text-gray-600">Loading...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+function buildRow(a) {
+  const edge = a.model_probability - a.market_price;
+  const absEdge = Math.abs(edge);
+  const ec = absEdge >= 0.05 ? 'text-green-400' : absEdge >= 0.02 ? 'text-yellow-400' : 'text-gray-500';
+  const evClass = a.expected_value > 0 ? 'text-green-400' : 'text-red-400';
+
+  const tr = document.createElement('tr');
+  tr.className = 'hover:bg-gray-800/30 transition';
+
+  const cells = [
+    { text: a.target_date || '—', cls: 'mono text-gray-400' },
+    { text: a.city || '—', cls: 'text-white' },
+    { text: (a.question || '—').slice(0, 40), cls: 'text-gray-300 max-w-[200px] truncate' },
+    { text: pct(a.model_probability), cls: 'text-right mono text-white' },
+    { text: pct(a.market_price), cls: 'text-right mono text-gray-400' },
+    { text: (edge * 100).toFixed(1) + '%', cls: `text-right mono font-medium ${ec}` },
+    { text: usd(a.kelly_bet), cls: 'text-right mono text-blue-400' },
+    { text: a.expected_value != null ? a.expected_value.toFixed(3) : '—', cls: `text-right mono ${evClass}` },
+  ];
+
+  cells.forEach(c => {
+    const td = document.createElement('td');
+    td.className = 'px-5 py-3 ' + c.cls;
+    td.textContent = c.text;
+    tr.appendChild(td);
+  });
+
+  return tr;
+}
+
+async function loadReport() {
+  const tbody = document.getElementById('report-body');
+  try {
+    const analyses = await apiFetch('/api/report?limit=50');
+
+    tbody.textContent = '';
+
+    if (!analyses.length) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 8;
+      td.className = 'px-5 py-12 text-center text-gray-600';
+      const link = document.createElement('a');
+      link.href = '/analyze';
+      link.className = 'text-blue-400 hover:underline';
+      link.textContent = 'Run your first analysis';
+      td.append('No analyses yet. ', link);
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+
+    // Stats
+    document.getElementById('stat-total').textContent = analyses.length;
+    const opps = analyses.filter(a => Math.abs(a.model_probability - a.market_price) >= 0.05);
+    document.getElementById('stat-opps').textContent = opps.length;
+
+    const edges = analyses.map(a => Math.abs(a.model_probability - a.market_price));
+    document.getElementById('stat-best-edge').textContent = (Math.max(...edges) * 100).toFixed(1) + '%';
+
+    const totalKelly = analyses.reduce((s, a) => s + (a.kelly_bet || 0), 0);
+    document.getElementById('stat-kelly').textContent = usd(totalKelly);
+
+    analyses.forEach(a => tbody.appendChild(buildRow(a)));
+
+  } catch (e) {
+    tbody.textContent = '';
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 8;
+    td.className = 'px-5 py-12 text-center text-red-400';
+    td.textContent = e.message;
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+}
+
+loadReport();
+</script>
+{% endblock %}

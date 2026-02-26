@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "weather-edge"
+version = "0.1.0"
+description = "Weather forecast probability engine for prediction market trading"
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.31",
+    "numpy>=1.24",
+    "scipy>=1.11",
+    "click>=8.1",
+    "rich>=13.0",
+    "flask>=3.0",
+]
+
+[project.scripts]
+weather-edge = "weather_edge.cli:cli"
+
+[tool.setuptools.packages.find]
+include = ["weather_edge*"]

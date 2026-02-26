@@ -1,0 +1,371 @@
+{% extends "base.html" %}
+{% block title %}Analyze — Weather Edge{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <div>
+    <h1 class="text-2xl font-bold text-white">Analyze Market</h1>
+    <p class="text-sm text-gray-500 mt-1">Calculate probability and edge for a prediction market question</p>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <!-- Form (1/3 width) -->
+    <div class="glass rounded-xl p-6 space-y-4">
+      <div>
+        <label class="block text-sm font-medium text-gray-400 mb-1.5">City</label>
+        <select id="city" class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+          <option>Loading...</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="block text-sm font-medium text-gray-400 mb-1.5">Question</label>
+        <div class="flex gap-2">
+          <select id="q-metric" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white text-sm">
+            <option value="High temp">High temp</option>
+            <option value="Low temp">Low temp</option>
+            <option value="Precip">Precip</option>
+          </select>
+          <select id="q-op" class="bg-gray-800 border border-gray-700 rounded-lg px-2 py-2 text-white text-sm">
+            <option value="above">above</option>
+            <option value="below">below</option>
+          </select>
+          <input type="number" id="q-threshold" value="45" step="1"
+            class="w-24 bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white mono text-sm focus:ring-2 focus:ring-blue-500">
+          <span class="self-center text-gray-500 text-sm">F</span>
+        </div>
+        <div id="question-preview" class="text-xs text-gray-500 mt-1.5 mono"></div>
+      </div>
+
+      <div>
+        <label class="block text-sm font-medium text-gray-400 mb-1.5">Target Date</label>
+        <input type="date" id="target-date"
+          class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white mono focus:ring-2 focus:ring-blue-500">
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-sm font-medium text-gray-400 mb-1.5">Market Price</label>
+          <input type="number" id="market-price" value="0.50" step="0.01" min="0.01" max="0.99"
+            class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white mono focus:ring-2 focus:ring-blue-500">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-400 mb-1.5">Bankroll</label>
+          <input type="number" id="bankroll" value="1000" step="100" min="1"
+            class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white mono focus:ring-2 focus:ring-blue-500">
+        </div>
+      </div>
+
+      <button id="analyze-btn" onclick="runAnalysis()"
+        class="w-full bg-blue-600 hover:bg-blue-500 disabled:bg-gray-700 disabled:text-gray-500 text-white font-medium py-2.5 rounded-lg transition">
+        Analyze
+      </button>
+
+      <div id="error-msg" class="hidden text-red-400 text-sm"></div>
+    </div>
+
+    <!-- Results (2/3 width) -->
+    <div class="lg:col-span-2 space-y-6">
+      <!-- Placeholder -->
+      <div id="results-placeholder" class="glass rounded-xl p-12 text-center">
+        <div class="text-gray-600 text-lg">Configure your analysis and click Analyze</div>
+        <div class="text-gray-700 text-sm mt-2">Make sure to fetch data for the city first</div>
+      </div>
+
+      <!-- Results (hidden initially) -->
+      <div id="results-container" class="hidden space-y-5">
+        <!-- Key metrics -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div id="card-prob" class="glass rounded-xl p-4 text-center">
+            <div class="text-xs text-gray-500 uppercase">Model P</div>
+            <div class="text-3xl font-bold text-white mt-1 mono" id="val-prob">—</div>
+            <div class="text-xs text-gray-500 mt-1" id="val-ci">—</div>
+          </div>
+          <div id="card-edge" class="glass rounded-xl p-4 text-center">
+            <div class="text-xs text-gray-500 uppercase">Edge</div>
+            <div class="text-3xl font-bold mt-1 mono" id="val-edge">—</div>
+            <div class="text-xs mt-1 mono" id="val-side">—</div>
+          </div>
+          <div class="glass rounded-xl p-4 text-center">
+            <div class="text-xs text-gray-500 uppercase">Kelly Bet</div>
+            <div class="text-3xl font-bold text-blue-400 mt-1 mono" id="val-kelly">—</div>
+            <div class="text-xs text-gray-500 mt-1" id="val-kelly-frac">—</div>
+          </div>
+          <div class="glass rounded-xl p-4 text-center">
+            <div class="text-xs text-gray-500 uppercase">Expected Value</div>
+            <div class="text-3xl font-bold mt-1 mono" id="val-ev">—</div>
+            <div class="text-xs mt-1" id="val-confidence">—</div>
+          </div>
+        </div>
+
+        <!-- Charts row -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <!-- Ensemble distribution -->
+          <div class="glass rounded-xl p-5">
+            <h3 class="text-sm font-medium text-gray-400 mb-3">Ensemble Distribution</h3>
+            <canvas id="chart-ensemble" height="220"></canvas>
+          </div>
+          <!-- Model weights -->
+          <div class="glass rounded-xl p-5">
+            <h3 class="text-sm font-medium text-gray-400 mb-3">Model Weights</h3>
+            <canvas id="chart-weights" height="220"></canvas>
+          </div>
+        </div>
+
+        <!-- Source detail table -->
+        <div class="glass rounded-xl overflow-hidden">
+          <div class="px-5 py-3 border-b border-gray-800">
+            <h3 class="text-sm font-medium text-gray-400">Source Breakdown</h3>
+          </div>
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="text-left text-xs text-gray-500 uppercase tracking-wider border-b border-gray-800">
+                <th class="px-5 py-2">Source</th>
+                <th class="px-5 py-2 text-right">Weight</th>
+                <th class="px-5 py-2 text-right">Probability</th>
+                <th class="px-5 py-2 text-right">Members</th>
+              </tr>
+            </thead>
+            <tbody id="source-table" class="divide-y divide-gray-800/50"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let ensembleChart = null;
+let weightsChart = null;
+
+// Set default date to tomorrow
+const tomorrow = new Date();
+tomorrow.setDate(tomorrow.getDate() + 2);
+document.getElementById('target-date').value = tomorrow.toISOString().split('T')[0];
+
+function getQuestion() {
+  const metric = document.getElementById('q-metric').value;
+  const op = document.getElementById('q-op').value;
+  const threshold = document.getElementById('q-threshold').value;
+  const unit = metric === 'Precip' ? ' inch' : 'F';
+  return `${metric} ${op} ${threshold}${unit}`;
+}
+
+function updatePreview() {
+  document.getElementById('question-preview').textContent = getQuestion();
+}
+document.getElementById('q-metric').addEventListener('change', updatePreview);
+document.getElementById('q-op').addEventListener('change', updatePreview);
+document.getElementById('q-threshold').addEventListener('input', updatePreview);
+updatePreview();
+
+async function loadCities() {
+  const select = document.getElementById('city');
+  try {
+    const cities = await apiFetch('/api/cities');
+    select.textContent = '';
+    cities.forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c.name;
+      opt.textContent = c.name;
+      select.appendChild(opt);
+    });
+  } catch (e) { /* keep default option */ }
+}
+
+async function runAnalysis() {
+  const btn = document.getElementById('analyze-btn');
+  const errMsg = document.getElementById('error-msg');
+  errMsg.classList.add('hidden');
+
+  btn.disabled = true;
+  btn.textContent = 'Analyzing...';
+
+  const body = {
+    city: document.getElementById('city').value,
+    question: getQuestion(),
+    target_date: document.getElementById('target-date').value,
+    market_price: parseFloat(document.getElementById('market-price').value),
+    bankroll: parseFloat(document.getElementById('bankroll').value),
+  };
+
+  try {
+    const r = await apiFetch('/api/analyze', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+
+    document.getElementById('results-placeholder').classList.add('hidden');
+    document.getElementById('results-container').classList.remove('hidden');
+
+    // Key metrics
+    document.getElementById('val-prob').textContent = pct(r.model_probability);
+    document.getElementById('val-ci').textContent = `CI: [${pct(r.confidence_low)}, ${pct(r.confidence_high)}]`;
+
+    const edgeEl = document.getElementById('val-edge');
+    edgeEl.textContent = (r.edge_pct >= 0 ? '+' : '') + r.edge_pct.toFixed(1) + '%';
+    edgeEl.className = `text-3xl font-bold mt-1 mono ${r.is_opportunity ? 'text-green-400' : r.edge_pct >= 2 ? 'text-yellow-400' : 'text-gray-400'}`;
+    document.getElementById('val-side').textContent = r.side;
+    document.getElementById('val-side').className = `text-xs mt-1 mono ${r.side === 'YES' ? 'text-green-400' : 'text-red-400'}`;
+
+    const cardEdge = document.getElementById('card-edge');
+    if (r.is_opportunity) {
+      cardEdge.classList.add('pulse-green');
+    } else {
+      cardEdge.classList.remove('pulse-green');
+    }
+
+    document.getElementById('val-kelly').textContent = usd(r.kelly_bet);
+    document.getElementById('val-kelly-frac').textContent = pct(r.kelly_fraction) + ' of bankroll';
+
+    const evEl = document.getElementById('val-ev');
+    evEl.textContent = (r.expected_value >= 0 ? '+' : '') + r.expected_value.toFixed(3);
+    evEl.className = `text-3xl font-bold mt-1 mono ${r.expected_value >= 0 ? 'text-green-400' : 'text-red-400'}`;
+
+    const confEl = document.getElementById('val-confidence');
+    confEl.textContent = r.confidence_level + ' confidence';
+    confEl.className = `text-xs mt-1 ${confidenceColor(r.confidence_level)}`;
+
+    // Source table
+    const srcBody = document.getElementById('source-table');
+    srcBody.textContent = '';
+    const sortedSources = Object.entries(r.model_weights).sort((a, b) => b[1] - a[1]);
+    sortedSources.forEach(([src, weight]) => {
+      const tr = document.createElement('tr');
+      tr.className = 'hover:bg-gray-800/30';
+      const cells = [
+        { text: src, cls: 'text-white font-medium' },
+        { text: pct(weight), cls: 'text-right mono' },
+        { text: pct(r.source_probabilities[src] || 0), cls: 'text-right mono' },
+        { text: String(r.source_member_counts[src] || 0), cls: 'text-right mono text-gray-500' },
+      ];
+      cells.forEach(c => {
+        const td = document.createElement('td');
+        td.className = 'px-5 py-2 ' + c.cls;
+        td.textContent = c.text;
+        tr.appendChild(td);
+      });
+      srcBody.appendChild(tr);
+    });
+
+    // Fetch ensemble data for distribution chart
+    drawCharts(r);
+
+  } catch (e) {
+    errMsg.textContent = e.message;
+    errMsg.classList.remove('hidden');
+  }
+
+  btn.disabled = false;
+  btn.textContent = 'Analyze';
+}
+
+async function drawCharts(analysisResult) {
+  const r = analysisResult;
+
+  // --- Ensemble Distribution Histogram ---
+  try {
+    const forecastData = await apiFetch(
+      `/api/forecasts?city=${encodeURIComponent(r.city)}&target_date=${r.target_date}&metric=${r.metric}`
+    );
+
+    // Collect all ensemble values
+    const allValues = [];
+    Object.values(forecastData.sources).forEach(vals => {
+      vals.forEach(v => allValues.push(v));
+    });
+
+    if (allValues.length > 0) {
+      // Create histogram bins
+      const min = Math.min(...allValues);
+      const max = Math.max(...allValues);
+      const range = max - min || 10;
+      const binCount = Math.min(20, Math.max(8, Math.ceil(allValues.length / 3)));
+      const binWidth = range / binCount;
+      const bins = Array(binCount).fill(0);
+      const binLabels = [];
+
+      for (let i = 0; i < binCount; i++) {
+        const lo = min + i * binWidth;
+        binLabels.push(lo.toFixed(0));
+      }
+
+      allValues.forEach(v => {
+        let idx = Math.floor((v - min) / binWidth);
+        if (idx >= binCount) idx = binCount - 1;
+        if (idx < 0) idx = 0;
+        bins[idx]++;
+      });
+
+      // Color bins based on threshold
+      const threshold = r.threshold;
+      const op = r.operator;
+      const barColors = binLabels.map(label => {
+        const binVal = parseFloat(label) + binWidth / 2;
+        if (op === '>') return binVal > threshold ? 'rgba(34,197,94,0.7)' : 'rgba(100,116,139,0.5)';
+        return binVal < threshold ? 'rgba(34,197,94,0.7)' : 'rgba(100,116,139,0.5)';
+      });
+
+      if (ensembleChart) ensembleChart.destroy();
+      ensembleChart = new Chart(document.getElementById('chart-ensemble'), {
+        type: 'bar',
+        data: {
+          labels: binLabels,
+          datasets: [{
+            label: 'Members',
+            data: bins,
+            backgroundColor: barColors,
+            borderRadius: 3,
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            legend: { display: false },
+            annotation: null,
+          },
+          scales: {
+            x: { title: { display: true, text: r.metric === 'precip_amount' ? 'Precipitation (in)' : 'Temperature (F)' } },
+            y: { title: { display: true, text: 'Members' }, beginAtZero: true },
+          }
+        },
+      });
+    }
+  } catch (e) {
+    // Forecast data might not be available for charting — not critical
+  }
+
+  // --- Model Weights Pie ---
+  const weightLabels = Object.keys(r.model_weights);
+  const weightValues = Object.values(r.model_weights);
+  const pieColors = [CHART_COLORS.blue, CHART_COLORS.green, CHART_COLORS.yellow, CHART_COLORS.purple, CHART_COLORS.cyan, CHART_COLORS.orange];
+
+  if (weightsChart) weightsChart.destroy();
+  weightsChart = new Chart(document.getElementById('chart-weights'), {
+    type: 'doughnut',
+    data: {
+      labels: weightLabels,
+      datasets: [{
+        data: weightValues.map(v => (v * 100).toFixed(1)),
+        backgroundColor: pieColors.slice(0, weightLabels.length),
+        borderWidth: 0,
+      }]
+    },
+    options: {
+      responsive: true,
+      cutout: '60%',
+      plugins: {
+        legend: {
+          position: 'right',
+          labels: { padding: 12, usePointStyle: true, pointStyle: 'circle' },
+        }
+      }
+    },
+  });
+}
+
+loadCities();
+</script>
+{% endblock %}

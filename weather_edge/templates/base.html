@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-gray-950">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Weather Edge{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            edge: { green: '#22c55e', red: '#ef4444', yellow: '#eab308', blue: '#3b82f6' }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+    body { font-family: 'Inter', system-ui, sans-serif; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .glass { background: rgba(255,255,255,0.03); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.06); }
+    .pulse-green { animation: pulseGreen 2s ease-in-out infinite; }
+    @keyframes pulseGreen { 0%,100% { box-shadow: 0 0 0 0 rgba(34,197,94,0.3); } 50% { box-shadow: 0 0 12px 4px rgba(34,197,94,0.15); } }
+  </style>
+</head>
+<body class="h-full text-gray-200">
+  <div class="min-h-full">
+    <!-- Nav -->
+    <nav class="border-b border-gray-800 bg-gray-950/80 backdrop-blur sticky top-0 z-50">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex h-14 items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="text-lg font-bold text-white tracking-tight">Weather Edge</span>
+            <span class="text-xs bg-blue-500/20 text-blue-400 px-2 py-0.5 rounded-full font-medium">v0.1</span>
+          </div>
+          <div class="flex gap-1">
+            <a href="/" class="nav-link px-3 py-1.5 text-sm rounded-md hover:bg-gray-800 {% if request.path == '/' %}bg-gray-800 text-white{% else %}text-gray-400{% endif %} transition">Dashboard</a>
+            <a href="/fetch" class="nav-link px-3 py-1.5 text-sm rounded-md hover:bg-gray-800 {% if request.path == '/fetch' %}bg-gray-800 text-white{% else %}text-gray-400{% endif %} transition">Fetch Data</a>
+            <a href="/analyze" class="nav-link px-3 py-1.5 text-sm rounded-md hover:bg-gray-800 {% if request.path == '/analyze' %}bg-gray-800 text-white{% else %}text-gray-400{% endif %} transition">Analyze</a>
+            <a href="/backtest" class="nav-link px-3 py-1.5 text-sm rounded-md hover:bg-gray-800 {% if request.path == '/backtest' %}bg-gray-800 text-white{% else %}text-gray-400{% endif %} transition">Backtest</a>
+          </div>
+        </div>
+      </div>
+    </nav>
+
+    <!-- Content -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  <!-- Shared JS utilities -->
+  <script>
+    async function apiFetch(url, options = {}) {
+      try {
+        const resp = await fetch(url, {
+          headers: { 'Content-Type': 'application/json' },
+          ...options,
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+        return data;
+      } catch (e) {
+        throw e;
+      }
+    }
+
+    function fmt(n, decimals = 1) {
+      if (n == null) return '—';
+      return Number(n).toFixed(decimals);
+    }
+
+    function pct(n) {
+      if (n == null) return '—';
+      return (n * 100).toFixed(1) + '%';
+    }
+
+    function usd(n) {
+      if (n == null) return '—';
+      return '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function edgeColor(edge) {
+      if (Math.abs(edge) >= 0.05) return 'text-green-400';
+      if (Math.abs(edge) >= 0.02) return 'text-yellow-400';
+      return 'text-gray-500';
+    }
+
+    function confidenceColor(level) {
+      if (level === 'High') return 'text-green-400';
+      if (level === 'Medium') return 'text-yellow-400';
+      return 'text-red-400';
+    }
+
+    const CHART_COLORS = {
+      blue: 'rgba(59,130,246,0.8)',
+      green: 'rgba(34,197,94,0.8)',
+      red: 'rgba(239,68,68,0.8)',
+      yellow: 'rgba(234,179,8,0.8)',
+      purple: 'rgba(168,85,247,0.8)',
+      cyan: 'rgba(6,182,212,0.8)',
+      orange: 'rgba(249,115,22,0.8)',
+      grid: 'rgba(255,255,255,0.06)',
+      gridText: 'rgba(255,255,255,0.4)',
+    };
+
+    Chart.defaults.color = CHART_COLORS.gridText;
+    Chart.defaults.borderColor = CHART_COLORS.grid;
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
